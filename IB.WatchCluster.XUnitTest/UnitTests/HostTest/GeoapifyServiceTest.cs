@@ -33,7 +33,8 @@ public class GeoapifyServiceTest
                 ""features"": [{
                     ""properties"": {
                         ""city"": ""Olathe"",
-                        ""country"": ""United States""
+                        ""country"": ""United States"",
+                        ""country_code"": ""us""
                     }
                 }]
             }";
@@ -55,6 +56,9 @@ public class GeoapifyServiceTest
         // Assert
         Assert.Equal(RequestStatusCode.Ok, result.RequestStatus.StatusCode);
         Assert.Equal("Olathe, United States", result.CityName);
+        Assert.Equal("Olathe", result.LocalityName);
+        Assert.Equal("United States", result.CountryName);
+        Assert.Equal("USA", result.CountryCode);
     }
 
     [Fact]
@@ -79,6 +83,9 @@ public class GeoapifyServiceTest
         Assert.Equal(RequestStatusCode.Error, result.RequestStatus.StatusCode);
         Assert.Equal(400, result.RequestStatus.ErrorCode);
         Assert.Null(result.CityName);
+        Assert.Equal("", result.LocalityName);
+        Assert.Equal("", result.CountryName);
+        Assert.Equal("", result.CountryCode);
     }
 
     [Fact]
@@ -91,7 +98,8 @@ public class GeoapifyServiceTest
                 ""features"": [{
                     ""properties"": {
                         ""city"": ""Olathe"",
-                        ""country"": ""United States""
+                        ""country"": ""United States"",
+                        ""country_code"": ""us""
                     }
                 }]
             }";
@@ -112,6 +120,9 @@ public class GeoapifyServiceTest
 
         Assert.Equal(RequestStatusCode.Ok, result.RequestStatus.StatusCode);
         Assert.Equal("Olathe, United States", result.CityName);
+        Assert.Equal("Olathe", result.LocalityName);
+        Assert.Equal("United States", result.CountryName);
+        Assert.Equal("USA", result.CountryCode);
         handler.VerifyAnyRequest(Times.Exactly(1));
     }
 
@@ -126,7 +137,8 @@ public class GeoapifyServiceTest
                 ""features"": [{
                     ""properties"": {
                         ""city"": ""Olathe"",
-                        ""country"": ""United States""
+                        ""country"": ""United States"",
+                        ""country_code"": ""us""
                     }
                 }]
             }";
@@ -197,5 +209,86 @@ public class GeoapifyServiceTest
 
         Assert.Equal(RequestStatusCode.Ok, result.RequestStatus.StatusCode);
         Assert.Null(result.CityName);
+        Assert.Equal("", result.LocalityName);
+        Assert.Equal("", result.CountryName);
+        Assert.Equal("", result.CountryCode);
+    }
+
+    [Fact]
+    public async Task WithoutLocalityShouldReturnCountryOnly()
+    {
+        var locationResponse =
+            @"{
+                ""features"": [{
+                    ""properties"": {
+                        ""country"": ""Germany"",
+                        ""country_code"": ""de""
+                    }
+                }]
+            }";
+
+        var result = await CreateService(locationResponse).RequestLocationName(1, 1);
+
+        Assert.Equal("Germany", result.CityName);
+        Assert.Equal("", result.LocalityName);
+        Assert.Equal("Germany", result.CountryName);
+        Assert.Equal("DEU", result.CountryCode);
+    }
+
+    [Fact]
+    public async Task FallbackLocalityShouldMatchCityName()
+    {
+        var locationResponse =
+            @"{
+                ""features"": [{
+                    ""properties"": {
+                        ""state"": ""Bavaria"",
+                        ""country"": ""Germany"",
+                        ""country_code"": ""de""
+                    }
+                }]
+            }";
+
+        var result = await CreateService(locationResponse).RequestLocationName(1, 1);
+
+        Assert.Equal("Bavaria, Germany", result.CityName);
+        Assert.Equal("Bavaria", result.LocalityName);
+    }
+
+    [Theory]
+    [InlineData(@"""country_code"": ""xk"",")]
+    [InlineData(@"""country_code"": ""zz"",")]
+    [InlineData(@"""country_code"": """",")]
+    [InlineData("")]
+    public async Task WithoutOfficialCountryCodeShouldReturnEmptyCode(string countryCodeJson)
+    {
+        var locationResponse =
+            @"{
+                ""features"": [{
+                    ""properties"": {
+                        ""city"": ""Pristina"",
+                        " + countryCodeJson + @"
+                        ""country"": ""Kosovo""
+                    }
+                }]
+            }";
+
+        var result = await CreateService(locationResponse).RequestLocationName(1, 1);
+
+        Assert.Equal(RequestStatusCode.Ok, result.RequestStatus.StatusCode);
+        Assert.Equal("Pristina, Kosovo", result.CityName);
+        Assert.Equal("Kosovo", result.CountryName);
+        Assert.Equal("", result.CountryCode);
+    }
+
+    private GeoapifyService CreateService(string response)
+    {
+        var handler = new Mock<HttpMessageHandler>();
+        handler.SetupAnyRequest().ReturnsResponse(response, "application/json");
+        return new GeoapifyService(
+            new Mock<ILogger<GeoapifyService>>().Object,
+            _config,
+            handler.CreateClient(),
+            new Mock<OtelMetrics>("", "", "").Object);
     }
 }
