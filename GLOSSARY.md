@@ -23,3 +23,13 @@ _Avoid_: Region, country region
 **Country Code**:
 The ISO 3166-1 alpha-3 code of the country a Location is in, uppercase (e.g. "DEU"). Empty when the place has no officially assigned code.
 _Avoid_: ISO code, country ISO, 2-letter code
+
+## Weather
+
+**Daily High Temperature**:
+The highest temperature forecast for the current local calendar day at the watch's position (midnight to midnight), including hours already past, in Celsius. Absent when the weather provider cannot supply it.
+_Avoid_: Max temp, temp_max (OpenWeather's temp_max is a spatial spread of current readings, not a daily high)
+
+**Daily Low Temperature**:
+The lowest temperature forecast for the current local calendar day at the watch's position (midnight to midnight), including hours already past, in Celsius. Absent when the weather provider cannot supply it.
+_Avoid_: Min temp, temp_min

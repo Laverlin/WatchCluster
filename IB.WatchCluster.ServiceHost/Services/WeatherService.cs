@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using GeoTimeZone;
 using Microsoft.Extensions.Logging;
 using IB.WatchCluster.Abstract.Entity;
 using IB.WatchCluster.Abstract.Entity.WatchFace;
@@ -114,10 +115,13 @@ public class WeatherService : IRequestHandler<WeatherInfo>
         };
         
         var providerName = WeatherProvider.AppleDarkSky.ToString();
+        // WeatherKit rolls daily forecasts up by this timezone, so days[0] is the watch's local calendar day
+        var timeZone = LookupTimeZone(lat, lon);
         var url = string.Format(
             _weatherConfig.AppleDarkSkyUrlTemplate, 
             lat.ToString(CultureInfo.InvariantCulture), 
-            lon.ToString(CultureInfo.InvariantCulture));
+            lon.ToString(CultureInfo.InvariantCulture),
+            Uri.EscapeDataString(timeZone ?? "UTC"));
 
         var request = new HttpRequestMessage
         {
@@ -148,10 +152,54 @@ public class WeatherService : IRequestHandler<WeatherInfo>
         if (json.RootElement.TryGetProperty("forecastHourly", out var forecastHoursRoot))
             weatherInfo.PrecipProbability = forecastHoursRoot
                 .GetProperty("hours").EnumerateArray().First().GetProperty("precipitationChance").GetDecimal();
+        if (timeZone != null)
+            ReadDailyHighLow(json.RootElement, weatherInfo);
         weatherInfo.WindSpeed *= 0.277778M;
         weatherInfo.WeatherProvider = providerName;
         weatherInfo.RequestStatus = new RequestStatus(RequestStatusCode.Ok);
         return weatherInfo;
+    }
+
+    /// <summary>
+    /// IANA timezone name at the given coordinates, or null if it cannot be determined
+    /// </summary>
+    private string? LookupTimeZone(decimal lat, decimal lon)
+    {
+        try
+        {
+            return TimeZoneLookup.GetTimeZone((double)lat, (double)lon).Result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Timezone lookup failed for {@lat}, {@lon}", lat, lon);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Fill Daily High/Low Temperature from WeatherKit's forecastDaily; leaves them null if the data is missing or malformed
+    /// </summary>
+    private void ReadDailyHighLow(JsonElement root, WeatherInfo weatherInfo)
+    {
+        try
+        {
+            if (!root.TryGetProperty("forecastDaily", out var forecastDaily) ||
+                !forecastDaily.TryGetProperty("days", out var days) ||
+                days.ValueKind != JsonValueKind.Array || days.GetArrayLength() == 0)
+                return;
+
+            var today = days[0];
+            if (today.TryGetProperty("temperatureMax", out var max) && max.ValueKind == JsonValueKind.Number &&
+                today.TryGetProperty("temperatureMin", out var min) && min.ValueKind == JsonValueKind.Number)
+            {
+                weatherInfo.TemperatureHigh = max.GetDecimal();
+                weatherInfo.TemperatureLow = min.GetDecimal();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Unable to read daily high/low from WeatherKit response");
+        }
     }
 
     /// <summary>
