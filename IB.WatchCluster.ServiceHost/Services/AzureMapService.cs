@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using IB.WatchCluster.Abstract.Entity.WatchFace;
 using IB.WatchCluster.ServiceHost.Entity;
@@ -24,7 +24,7 @@ public class AzureMapService : IRequestHandler<LocationInfo>
     /// </summary>
     private class LocationCache
     {
-        public string LocationName { get; init; } = default!;
+        public LocationInfo LocationInfo { get; init; } = default!;
         public decimal Latitude { get; init; }
         public decimal Longitude { get; init; }
     }
@@ -103,7 +103,11 @@ public class AzureMapService : IRequestHandler<LocationInfo>
             if (locationCache.Latitude == lat && locationCache.Longitude == lon)
                 return new LocationInfoInternal
                 {
-                    LocationInfo = new LocationInfo (locationCache.LocationName), 
+                    LocationInfo = new LocationInfo(
+                        locationCache.LocationInfo.CityName,
+                        locationCache.LocationInfo.LocalityName,
+                        locationCache.LocationInfo.CountryName,
+                        locationCache.LocationInfo.CountryCode), 
                     IsFromCache = true
                 };
             MemoryCache.Remove(cacheKey);
@@ -113,7 +117,7 @@ public class AzureMapService : IRequestHandler<LocationInfo>
         if (locationInfo.RequestStatus.StatusCode == RequestStatusCode.Ok)
             MemoryCache.Set(
                 cacheKey,
-                new LocationCache { LocationName = locationInfo.CityName, Latitude = lat, Longitude = lon },
+                new LocationCache { LocationInfo = locationInfo, Latitude = lat, Longitude = lon },
                 TimeSpan.FromHours(24));
 
         _metrics.SetMemoryCacheGauge(MemoryCache.Count);
@@ -152,17 +156,31 @@ public class AzureMapService : IRequestHandler<LocationInfo>
         var resource = features[0].GetProperty("properties");
 
         string locality;
+        var localityName = "";
         var region = "";
+        var countryCode = "";
         var address = resource.GetProperty("address");
         if (address.TryGetProperty("locality", out var localityElement))
-            locality = $"{localityElement.GetString()}, ";
+        {
+            localityName = localityElement.GetString() ?? "";
+            locality = $"{localityName}, ";
+        }
+        else if (address.TryGetProperty("adminDistricts", out var districtElement))
+        {
+            localityName = districtElement[0].GetString() ?? "";
+            locality = $"{localityName}, ";
+        }
         else
-            locality = address.TryGetProperty("adminDistricts", out var districtElement)
-                ? $"{districtElement[0].GetString()}, " : "";
-        if (address.TryGetProperty("countryRegion", out var regionElement) && regionElement.TryGetProperty("name", out var regionNameElement))
-            region = regionNameElement.GetString();
+            locality = "";
+        if (address.TryGetProperty("countryRegion", out var regionElement))
+        {
+            if (regionElement.TryGetProperty("name", out var regionNameElement))
+                region = regionNameElement.GetString();
+            if (regionElement.TryGetProperty("ISO", out var regionIsoElement))
+                countryCode = CountryCodeConverter.ToAlpha3(regionIsoElement.GetString());
+        }
 
-        _logger.LogDebug($"AzureMap location: {locality}{region}");
-        return new LocationInfo($"{locality}{region}");
+        _logger.LogDebug($"AzureMap location: {locality}{region} ({countryCode})");
+        return new LocationInfo($"{locality}{region}", localityName, region ?? "", countryCode);
     }
 }

@@ -38,7 +38,8 @@ public class AzureMapServiceTest
                             ""locality"": ""Olathe"",
                             ""adminDistricts"": [""Johnson Co.""],
                             ""countryRegion"": {
-                                ""name"": ""United States""
+                                ""name"": ""United States"",
+                                ""ISO"": ""US""
                             }
                         }
                     }
@@ -66,6 +67,9 @@ public class AzureMapServiceTest
         //
         Assert.Equal(RequestStatusCode.Ok, result.RequestStatus.StatusCode);
         Assert.Equal("Olathe, United States", result.CityName);
+        Assert.Equal("Olathe", result.LocalityName);
+        Assert.Equal("United States", result.CountryName);
+        Assert.Equal("USA", result.CountryCode);
     }
 
     [Fact]
@@ -97,6 +101,9 @@ public class AzureMapServiceTest
         Assert.Equal(RequestStatusCode.Error, result.RequestStatus.StatusCode);
         Assert.Equal(400, result.RequestStatus.ErrorCode);
         Assert.Null(result.CityName);
+        Assert.Equal("", result.LocalityName);
+        Assert.Equal("", result.CountryName);
+        Assert.Equal("", result.CountryCode);
     }
 
     [Fact]
@@ -114,7 +121,8 @@ public class AzureMapServiceTest
                             ""locality"": ""Olathe"",
                             ""adminDistricts"": [""Johnson Co.""],
                             ""countryRegion"": {
-                                ""name"": ""United States""
+                                ""name"": ""United States"",
+                                ""ISO"": ""US""
                             }
                         }
                     }
@@ -144,6 +152,9 @@ public class AzureMapServiceTest
         //
         Assert.Equal(RequestStatusCode.Ok, result.RequestStatus.StatusCode);
         Assert.Equal("Olathe, United States", result.CityName);
+        Assert.Equal("Olathe", result.LocalityName);
+        Assert.Equal("United States", result.CountryName);
+        Assert.Equal("USA", result.CountryCode);
 
         handler.VerifyAnyRequest(Times.Exactly(1));
     }
@@ -164,7 +175,8 @@ public class AzureMapServiceTest
                             ""locality"": ""Olathe"",
                             ""adminDistricts"": [""Johnson Co.""],
                             ""countryRegion"": {
-                                ""name"": ""United States""
+                                ""name"": ""United States"",
+                                ""ISO"": ""US""
                             }
                         }
                     }
@@ -259,5 +271,38 @@ public class AzureMapServiceTest
         //
         Assert.Equal(RequestStatusCode.Ok, result.RequestStatus.StatusCode);
         Assert.Null(result.CityName);
+    }
+
+    [Fact]
+    public async Task FallbackLocalityShouldMatchCityName()
+    {
+        var locationResponse =
+            @"{
+                ""features"": [{
+                    ""properties"": {
+                        ""address"": {
+                            ""adminDistricts"": [""Bavaria""],
+                            ""countryRegion"": {
+                                ""name"": ""Germany"",
+                                ""ISO"": ""DE""
+                            }
+                        }
+                    }
+                }]
+            }";
+        var handler = new Mock<HttpMessageHandler>();
+        handler.SetupAnyRequest().ReturnsResponse(locationResponse, "application/json");
+        var client = new AzureMapService(
+            new Mock<ILogger<AzureMapService>>().Object,
+            _azureMapConfig,
+            handler.CreateClient(),
+            new Mock<OtelMetrics>("", "", "").Object);
+
+        var result = await client.RequestLocationName(1, 1);
+
+        Assert.Equal("Bavaria, Germany", result.CityName);
+        Assert.Equal("Bavaria", result.LocalityName);
+        Assert.Equal("Germany", result.CountryName);
+        Assert.Equal("DEU", result.CountryCode);
     }
 }

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using IB.WatchCluster.Abstract.Entity.WatchFace;
 using IB.WatchCluster.ServiceHost.Entity;
@@ -21,7 +21,7 @@ public class GeoapifyService : IRequestHandler<LocationInfo>
 
     private class LocationCache
     {
-        public string LocationName { get; init; } = default!;
+        public LocationInfo LocationInfo { get; init; } = default!;
         public decimal Latitude { get; init; }
         public decimal Longitude { get; init; }
     }
@@ -78,7 +78,11 @@ public class GeoapifyService : IRequestHandler<LocationInfo>
             if (locationCache.Latitude == lat && locationCache.Longitude == lon)
                 return new LocationInfoInternal
                 {
-                    LocationInfo = new LocationInfo(locationCache.LocationName),
+                    LocationInfo = new LocationInfo(
+                        locationCache.LocationInfo.CityName,
+                        locationCache.LocationInfo.LocalityName,
+                        locationCache.LocationInfo.CountryName,
+                        locationCache.LocationInfo.CountryCode),
                     IsFromCache = true
                 };
             MemoryCache.Remove(cacheKey);
@@ -88,7 +92,7 @@ public class GeoapifyService : IRequestHandler<LocationInfo>
         if (locationInfo.RequestStatus.StatusCode == RequestStatusCode.Ok)
             MemoryCache.Set(
                 cacheKey,
-                new LocationCache { LocationName = locationInfo.CityName, Latitude = lat, Longitude = lon },
+                new LocationCache { LocationInfo = locationInfo, Latitude = lat, Longitude = lon },
                 TimeSpan.FromHours(24));
 
         _metrics.SetMemoryCacheGauge(MemoryCache.Count);
@@ -127,16 +131,17 @@ public class GeoapifyService : IRequestHandler<LocationInfo>
         var properties = features[0].GetProperty("properties");
 
         string locality = "";
-        if (TryGetFirstString(properties, out var city,
-                "city", "town", "village", "hamlet", "municipality", "suburb", "county", "state"))
-        {
-            locality = city + ", ";
-        }
+        TryGetFirstString(properties, out var localityName,
+            "city", "town", "village", "hamlet", "municipality", "suburb", "county", "state");
+        if (localityName.Length > 0)
+            locality = localityName + ", ";
 
-        string country = properties.TryGetProperty("country", out var countryEl) ? countryEl.GetString() : string.Empty;
+        TryGetFirstString(properties, out var country, "country");
+        TryGetFirstString(properties, out var countryAlpha2, "country_code");
+        var countryCode = CountryCodeConverter.ToAlpha3(countryAlpha2);
 
-        _logger.LogDebug($"Geoapify location: {locality}{country}");
-        return new LocationInfo($"{locality}{country}");
+        _logger.LogDebug($"Geoapify location: {locality}{country} ({countryCode})");
+        return new LocationInfo($"{locality}{country}", localityName, country, countryCode);
     }
 
     private static bool TryGetFirstString(JsonElement props, out string value, params string[] keys)
