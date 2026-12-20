@@ -43,6 +43,22 @@ namespace IB.WatchCluster.Abstract.Entity.WatchFace
         public decimal Temperature { get; set; }
 
         /// <summary>
+        /// Daily High Temperature in Celsius: the highest temperature forecast for the current
+        /// local calendar day at the watch's position. Null when the provider cannot supply it.
+        /// </summary>
+        [JsonPropertyName("temperatureHigh")]
+        [NotColumn]
+        public decimal? TemperatureHigh { get; set; }
+
+        /// <summary>
+        /// Daily Low Temperature in Celsius: the lowest temperature forecast for the current
+        /// local calendar day at the watch's position. Null when the provider cannot supply it.
+        /// </summary>
+        [JsonPropertyName("temperatureLow")]
+        [NotColumn]
+        public decimal? TemperatureLow { get; set; }
+
+        /// <summary>
         /// Current Wind speed in m/s
         /// </summary>
         [JsonPropertyName("windSpeed")]

@@ -53,6 +53,8 @@ namespace IB.WatchCluster.XUnitTest.UnitTests.HostTest
             Assert.Equal((decimal)0.51, result.Humidity);
             Assert.Equal((decimal)4.28, result.Temperature);
             Assert.Equal((decimal)2.21, result.WindSpeed);
+            Assert.Null(result.TemperatureHigh);
+            Assert.Null(result.TemperatureLow);
         }
     }
 }
