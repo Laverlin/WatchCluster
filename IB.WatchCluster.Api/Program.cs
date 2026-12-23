@@ -1,7 +1,6 @@
 using IB.WatchCluster.Abstract;
 using IB.WatchCluster.Abstract.Configuration;
 using IB.WatchCluster.Abstract.Entity.Configuration;
-using IB.WatchCluster.Api.Entity;
 using IB.WatchCluster.Api.Entity.Configuration;
 using IB.WatchCluster.Api.Infrastructure;
 using IB.WatchCluster.Api.Services;
@@ -79,6 +78,7 @@ try
     // Add services to the container.
     //
     builder.Services.AddScoped<RequestRateLimit>();
+    builder.Services.AddSingleton(new DailyQuota(apiConfiguration.DeviceDailyLimit));
     builder.Services.AddSingleton(new ActivitySource(SolutionInfo.Name));
     builder.Services.AddSingleton(apiConfiguration);
     builder.Services.AddSingleton(otelMetrics);
@@ -93,20 +93,6 @@ try
     builder.Services.AddHttpClient<RouteHttpClient>(
         config => config.BaseAddress = new Uri(apiConfiguration.YasStorageApiUrl));
     builder.Services.AddControllers();
-
-    // Authentication
-    //
-    builder.Services
-        .AddAuthorization()
-        .AddAuthentication(apiConfiguration.AuthSettings.Scheme)
-        .AddScheme<TokenAuthOptions, TokenAuthenticationHandler>(
-            apiConfiguration.AuthSettings.Scheme,
-            options =>
-            {
-                options.ApiTokenName = apiConfiguration.AuthSettings.TokenName;
-                options.Scheme = apiConfiguration.AuthSettings.Scheme;
-                options.ApiToken = apiConfiguration.AuthSettings.Token;
-            });
 
     // healthcheck
     //
@@ -125,7 +111,7 @@ try
 
     // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
     //
-    builder.Services.AddSwagger(apiConfiguration.AuthSettings.Scheme, apiConfiguration.AuthSettings.TokenName);
+    builder.Services.AddSwagger();
 
     // Setup each request processors
     //
@@ -145,9 +131,6 @@ try
         app.UseSwaggerUI();
     }
 
-    app.UseAuthentication();
-    app.UseAuthorization();
-    
     app.MapControllers();
     app.MapHealthChecks(
         "/health/ready",

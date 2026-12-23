@@ -18,6 +18,16 @@ namespace IB.WatchCluster.Api.Infrastructure
         /// </summary>
         public string KeyField { get; set; } = default!;
 
+        /// <summary>
+        /// Refuse requests where the key field is missing or blank, instead of letting them skip the limits
+        /// </summary>
+        public bool IsKeyRequired { get; set; }
+
+        /// <summary>
+        /// Also apply <see cref="DailyQuota"/> to the key field
+        /// </summary>
+        public bool HasDailyLimit { get; set; }
+
         public bool IsReusable => false;
 
         /// <summary>
@@ -29,6 +39,8 @@ namespace IB.WatchCluster.Api.Infrastructure
             var requestRateLimit = serviceProvider.GetRequiredService<RequestRateLimit>();
             requestRateLimit.KeyField = KeyField;
             requestRateLimit.Seconds = Seconds;
+            requestRateLimit.IsKeyRequired = IsKeyRequired;
+            requestRateLimit.HasDailyLimit = HasDailyLimit;
             return requestRateLimit;
         }
     }

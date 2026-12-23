@@ -1,7 +1,6 @@
 ﻿using IB.WatchCluster.Abstract.Entity;
 using IB.WatchCluster.Abstract.Entity.WatchFace;
 using IB.WatchCluster.Api.Infrastructure;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Confluent.Kafka;
 using IB.WatchCluster.Api.Services;
@@ -44,15 +43,16 @@ public class YaFaceController : Controller
     }
 
     /// <summary>
-    /// Process request from the watchface and returns all requested data 
+    /// Process request from the watchface and returns all requested data.
+    /// Open to anyone who sends a Device ID, see docs/adr/0001-open-watchface-api-keyed-by-device-id.md
     /// </summary>
     /// <param name="watchRequest">watchface data</param>
     /// <returns>weather, location and exchange rate info</returns>
-    [HttpGet(Name = "WatchRequest"), MapToApiVersion("2.0"), Authorize]
+    [HttpGet(Name = "WatchRequest"), MapToApiVersion("2.0")]
     [ProducesResponseType(typeof(WatchResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status403Forbidden)]
-    [RequestRateFactory(KeyField = "did", Seconds = 5)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status429TooManyRequests)]
+    [RequestRateFactory(KeyField = "did", Seconds = 5, IsKeyRequired = true, HasDailyLimit = true)]
     [TelemetryActivity("WatchRequestProcessing")]
     public async Task<ActionResult<WatchResponse>> Get([FromQuery] WatchRequest watchRequest)
     {

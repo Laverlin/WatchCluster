@@ -14,10 +14,11 @@ namespace IB.WatchCluster.Api.Entity.Configuration
         public string OpenTelemetryCollectorUrl { get; set; } = default!;
 
         /// <summary>
-        /// Authentication settings of the application
+        /// How many requests one Device ID may make in 24 hours.
+        /// Garmin wakes a watch face at most every 5 minutes, so a real watch can't send more than 288.
         /// </summary>
-        [Required]
-        public AuthSettings AuthSettings { get; set; } = default!;
+        [Range(1, int.MaxValue)]
+        public int DeviceDailyLimit { get; set; } = 300;
 
         /// <summary>
         /// Base URL of the YAS data api

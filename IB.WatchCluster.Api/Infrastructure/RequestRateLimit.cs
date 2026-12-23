@@ -10,7 +10,8 @@ namespace IB.WatchCluster.Api.Infrastructure;
 /// <summary>
 /// Throttling attribute.
 /// Prevent to request more that one request per "Second" from one "KeyField" client 
-/// KeyField could be in a query string or action parameter
+/// KeyField could be in a query string or action parameter.
+/// Optionally refuses requests without the key and applies the daily quota
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 public class RequestRateLimit : ActionFilterAttribute
@@ -18,6 +19,7 @@ public class RequestRateLimit : ActionFilterAttribute
     private static readonly MemoryCache MemoryCache = new(new MemoryCacheOptions());
     private readonly ILogger<RequestRateLimit> _logger;
     private readonly OtelMetrics _otelMetrics;
+    private readonly DailyQuota _dailyQuota;
 
     /// <summary>
     /// The number of seconds during that subsequent requests from the same source will be prevented
@@ -29,8 +31,19 @@ public class RequestRateLimit : ActionFilterAttribute
     /// </summary>
     public string KeyField { get; set; } = default!;
 
-    public RequestRateLimit(ILogger<RequestRateLimit> logger, OtelMetrics otelMetrics)
+    /// <summary>
+    /// Refuse requests where the key field is missing or blank
+    /// </summary>
+    public bool IsKeyRequired { get; set; }
+
+    /// <summary>
+    /// Apply the daily quota to the key field
+    /// </summary>
+    public bool HasDailyLimit { get; set; }
+
+    public RequestRateLimit(ILogger<RequestRateLimit> logger, OtelMetrics otelMetrics, DailyQuota dailyQuota)
     {
+        _dailyQuota = dailyQuota;
         _logger = logger;
         _otelMetrics = otelMetrics;
     }
@@ -45,35 +58,57 @@ public class RequestRateLimit : ActionFilterAttribute
         string keyValue = string.Empty;
         if (context.ActionArguments.ContainsKey(KeyField))
             keyValue = context.ActionArguments[KeyField]?.ToString() ?? string.Empty;
-        else if (context.HttpContext.Request.Query.ContainsKey(KeyField))
-            keyValue = context.HttpContext.Request.Query[KeyField];
-        if (string.IsNullOrEmpty(keyValue))
+        else if (context.HttpContext.Request.Query.TryGetValue(KeyField, out var queryValues))
+            keyValue = queryValues.FirstOrDefault() ?? string.Empty; // the same value the model binder takes
+        if (string.IsNullOrWhiteSpace(keyValue))
+        {
+            if (IsKeyRequired)
+            {
+                Reject(context, HttpStatusCode.BadRequest, "missing-key", $"Query parameter '{KeyField}' is required");
+                _logger.LogInformation("Request without {KeyField} refused", KeyField);
+            }
             return;
+        }
 
         string path = context.HttpContext.Request.Path;
         string memoryCacheKey = $"device-key:{keyValue}-{path}";
         _logger.LogDebug("@{memoryCacheKey}", memoryCacheKey);
         
-        if (!MemoryCache.TryGetValue(memoryCacheKey, out bool _))
+        if (MemoryCache.TryGetValue(memoryCacheKey, out bool _))
+        {
+            RejectTooMany(context, "throttle", TimeSpan.FromSeconds(Seconds));
+            _logger.LogWarning("Too many requests from @{KeyValue}", keyValue);
+        }
+        else
         {
             var cacheEntryOptions = new MemoryCacheEntryOptions()
                 .SetAbsoluteExpiration(TimeSpan.FromSeconds(Seconds));
             MemoryCache.Set(memoryCacheKey, true, cacheEntryOptions);
-        }
-        else
-        {
-            context.Result = new ObjectResult(
-                new ErrorResponse
-                {
-                    StatusCode = (int) HttpStatusCode.TooManyRequests,
-                    Description = $"Too many requests, retry after {Seconds}"
-                });
 
-            context.HttpContext.Response.Headers.Add("Retry-After", Seconds.ToString());
-            context.HttpContext.Response.StatusCode = (int)HttpStatusCode.TooManyRequests;
-            _logger.LogWarning("Too many requests from @{KeyValue}", keyValue);
+            if (HasDailyLimit && !_dailyQuota.TryConsume(keyValue, out var retryAfter))
+            {
+                RejectTooMany(context, "daily-limit", retryAfter);
+                _logger.LogWarning("Daily limit exceeded by @{KeyValue}", keyValue);
+            }
         }
 
         _otelMetrics.SetMemoryCacheGauge(MemoryCache.Count);
+    }
+
+    private void RejectTooMany(ActionExecutingContext context, string reason, TimeSpan retryAfter)
+    {
+        var seconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
+        context.HttpContext.Response.Headers["Retry-After"] = seconds.ToString();
+        Reject(context, HttpStatusCode.TooManyRequests, reason, $"Too many requests, retry after {seconds}");
+    }
+
+    private void Reject(ActionExecutingContext context, HttpStatusCode statusCode, string reason, string description)
+    {
+        context.Result = new ObjectResult(
+            new ErrorResponse { StatusCode = (int)statusCode, Description = description })
+        {
+            StatusCode = (int)statusCode
+        };
+        _otelMetrics.IncrementRejectedCounter(reason, KeyField);
     }
 }
