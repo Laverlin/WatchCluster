@@ -1,8 +1,7 @@
 
 // Full request to the watch-face backend
 GET {{yawf-host}}/v2/YAFace
-    ?apiToken={{yawf-token}}
-    &did=4a411568ffc1d40acd84eb51e1296b3ad97dbfe7
+    ?did=4a411568ffc1d40acd84eb51e1296b3ad97dbfe7
     &dn=unknown
     &av=0.9.257
     &wp=AppleDarkSky

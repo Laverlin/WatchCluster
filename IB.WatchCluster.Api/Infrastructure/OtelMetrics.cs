@@ -8,6 +8,7 @@ public class OtelMetrics
     private readonly Counter<long> _httpRequestCount;
     private readonly Histogram<long> _messageProcessDuration;
     private readonly Counter<long> _messageCount;
+    private readonly Counter<long> _rejectedCount;
     private int _activeMessages = 0;
     private long _serviceUptime = 0;
     private int _memoryItemCount = 0;
@@ -21,6 +22,7 @@ public class OtelMetrics
         _messageProcessDuration = meter.CreateHistogram<long>($"{metricSolution}_{metricProject}_message_duration");
         meter.CreateObservableGauge($"{metricSolution}_{metricProject}_active_messages", () => _activeMessages);
         _messageCount = meter.CreateCounter<long>($"{metricSolution}_{metricProject}_message_count");
+        _rejectedCount = meter.CreateCounter<long>($"{metricSolution}_{metricProject}_rejected_count");
         meter.CreateObservableGauge(
             $"{metricSolution}_{metricProject}_uptime_gauge", 
             () => new Measurement<long>(_serviceUptime, new KeyValuePair<string, object?>("app", SolutionInfo.Name)));
@@ -59,6 +61,14 @@ public class OtelMetrics
     /// Increment message counter
     /// </summary>
     public void IncrementMessageCounter(KeyValuePair<string, object?>[] tags) => _messageCount.Add(1, tags);
+    
+    /// <summary>
+    /// Increment the counter of requests refused before processing
+    /// </summary>
+    public void IncrementRejectedCounter(string reason, string keyField) => _rejectedCount.Add(
+        1,
+        new KeyValuePair<string, object?>("reason", reason),
+        new KeyValuePair<string, object?>("key-field", keyField));
     
     public void SetInstanceUp() => _serviceUptime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public void SetInstanceDown() => _serviceUptime = 0;

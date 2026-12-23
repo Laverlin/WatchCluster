@@ -2,6 +2,12 @@
 
 Backend for a smartwatch face: given a watch's coordinates and settings, it returns weather, location and exchange-rate data for display.
 
+## Watch
+
+**Device ID**:
+The identifier a watch reports for one app on one device, stable across reinstalls. It tells watches apart but does not prove who is calling. Some watches cannot supply one and report a shared placeholder instead.
+_Avoid_: API key, credential, user ID
+
 ## Location
 
 **Location**:
