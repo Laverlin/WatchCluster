@@ -6,6 +6,7 @@
 */cmd/*/config.yaml
 
 .vscode
+.pi/
 *.DS_Store
 *.secret*
 **/*.decrypted.*
